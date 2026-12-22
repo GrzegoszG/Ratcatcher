@@ -1,0 +1,21 @@
+{
+  "version": 3,
+  "name": "szczurolap.zip",
+  "items": ["Szczurolap.sh", "szczurolap"],
+  "items_opt": [],
+  "attr": {
+    "title": "Szczurolap",
+    "porter": [],
+    "desc": "Paczka testowa: test przyciskow i jedna plansza ze smycza psa zalezna od swiatla.",
+    "desc_md": null,
+    "inst": "Gotowe do gry.",
+    "inst_md": null,
+    "genres": ["puzzle", "action"],
+    "image": null,
+    "rtr": true,
+    "exp": true,
+    "runtime": null,
+    "reqs": [],
+    "arch": ["aarch64", "x86_64"]
+  }
+}

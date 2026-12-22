@@ -42,3 +42,6 @@ luac.out
 # podglady renderu
 shots/
 __pycache__/
+
+# paczki LOVE (tools/build_love.py)
+dist/

@@ -1,5 +1,48 @@
 # Szczurołap (Ratcatcher)
 
+Repo zawiera dwie wersje gry:
+
+- **`love/`: paczka testowa v0.1 na LÖVE 11.5** (aktualny kierunek). Cel: Anbernic RG35XX H z muOS i PortMasterem.
+- **`szczurolap.p8`: wcześniejszy prototyp na PICO-8**, opisany niżej. Zostaje jako punkt odniesienia.
+
+## Paczka testowa LÖVE (v0.1)
+
+**Kontrakt prototypu**
+
+- **Pytanie:** czy smycz psa zależna od światła daje ciekawe decyzje w czasie rzeczywistym?
+- **Platforma:** RG35XX H (640×480), dwa analogi, L1/R1, L2/R2. Klawiatura tylko do testów na komputerze.
+- **W środku:** test przycisków, jedna plansza, 7 szczurów, 4 lampy, olej na 2 z nich, parametry do strojenia w menu.
+- **Nie ma:** walki o życie, losowych poziomów, fabuły.
+- **Działa, gdy:** gra widzi wszystkie przyciski konsoli, a wybór lamp zmienia sposób łapania szczurów.
+
+**Zasady:** pies może odejść od Ulricha tak daleko, jak pozwala światło pola, na które wchodzi (domyślnie: jasno 10,
+półmrok 6, ciemno 3, mrok 1). Zasięg widać na planszy. W niskie kanaliki wchodzą tylko pies i szczury. Szczury nie
+wchodzą na jasne pola. Zgaszona lampa oddaje olej.
+
+| Pad | Klawiatura | Akcja |
+|---|---|---|
+| lewy analog / krzyżak | WASD | Ulrich |
+| prawy analog | strzałki | Bodo |
+| L1 | Q | szczek: odsłania i ogłusza szczury |
+| R1 | E | Bodo do nogi |
+| L2 lub R2 (trzymany) | spacja / lewy Shift | wycie: płoszy szczury |
+| A | J | pałka |
+| X | K | zapal / zgaś lampę |
+| Y | U | pokaż / ukryj zasięg |
+| START | Enter | menu: parametry, test przycisków |
+| SELECT + START | – | zamknięcie gry na konsoli (PortMaster) |
+
+**Instalacja na konsoli (muOS + PortMaster z runtime LÖVE 11.5):** rozpakuj `szczurolap.zip`. Plik `Szczurolap.sh` idzie
+do `ROMS/Ports/`, a folder `szczurolap` do `ports/`. Gdy coś nie działa, przyda się `ports/szczurolap/log.txt`.
+
+```sh
+python3 tools/build_love.py      # dist/szczurolap.love i dist/szczurolap.zip
+luajit tests/logic_test.lua      # testy zasad i bot
+love love/game                   # uruchomienie na komputerze
+```
+
+# Prototyp PICO-8
+
 Gra na PICO-8 o szczurołapie **Ulrichu** i jego psie **Bodo**, schodzących w coraz
 głębsze podziemia miasta **Kesselburg** (low fantasy). Widok z góry, proceduralnie generowane poziomy,
 światło jako kluczowa mechanika.
