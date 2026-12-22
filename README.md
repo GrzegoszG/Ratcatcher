@@ -41,6 +41,11 @@ luajit tests/logic_test.lua      # testy zasad i bot
 love love/game                   # uruchomienie na komputerze
 ```
 
+## Wersja na telefon (`web/`)
+
+Ta sama plansza i zasady w przeglądarce, z dwoma drążkami dotykowymi. `web/logic.js` to port `love/game/logic.lua`:
+zmiany zasad rób w obu plikach, a zgodność sprawdza `tests/web_parity.sh`.
+
 # Prototyp PICO-8
 
 Gra na PICO-8 o szczurołapie **Ulrichu** i jego psie **Bodo**, schodzących w coraz

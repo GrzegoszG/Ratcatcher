@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Szczurołap: test smyczy</title>
+<meta name="claude:search" content="Szczurołap (Ratcatcher): grywalny prototyp gry zręcznościowo-logicznej na telefon. Gracz prowadzi szczurołapa Ulricha lewym kciukiem i psa Bodo prawym, zapala lampy i łapie szczury w ciemnych piwnicach. Pies może odejść tak daleko, jak pozwala światło. Pixel art, widok z góry, suwaki do strojenia.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark;--soot:#1a1310;--brick:#33251d;--edge:#5b4030;--ink:#f6e9d8;--dim:#c0a994;--flame:#ffb02e;--leash:#6cd0ff;--red:#ff6a6a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--soot);color:var(--ink);font:16px/1.4 "Atkinson Hyperlegible",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+#app{height:100%;display:grid;gap:8px;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+ grid-template:"hud hud hud" auto "board board board" auto "bl br br" auto "sl sl2 sr" minmax(120px,1fr)/minmax(0,4fr) minmax(0,1fr) minmax(0,5fr)}
+#hud{grid-area:hud;display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+#hud b{font-size:18px}
+#hud span{white-space:nowrap}
+#leash{color:var(--leash)}#leash.end{color:var(--red)}
+#open{margin-left:auto}
+#board{grid-area:board;position:relative;justify-self:center;width:100%;aspect-ratio:20/14;background:#000}
+canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;display:block}
+#msg{position:absolute;left:0;right:0;bottom:0;text-align:center;padding:2px 8px;background:#000b;color:var(--flame);font-weight:700}
+#msg:empty{display:none}
+.keys{display:grid;gap:8px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+#bl{grid-area:bl}#br{grid-area:br}
+button{min-height:48px;padding:6px 4px;border:0;border-radius:6px;background:var(--brick);color:var(--ink);font:700 15px/1.1 inherit;font-family:inherit;box-shadow:inset 0 2px 0 var(--edge),0 4px 0 #0b0706;touch-action:none;cursor:pointer}
+button.on,button:active{transform:translateY(3px);box-shadow:inset 0 2px 0 var(--edge),0 1px 0 #0b0706;background:#4a3427}
+button:focus-visible,input:focus-visible{outline:3px solid var(--leash);outline-offset:2px}
+#lamp.near{background:var(--flame);color:#2a1500}
+#howl{position:relative;overflow:hidden}
+#howl i{position:absolute;left:0;bottom:0;height:5px;width:100%;background:var(--leash);transform-origin:left}
+#howl.tired i{background:var(--red)}
+.stick{position:relative;border-radius:14px;background:#241a15;touch-action:none;overflow:hidden}
+#sl{grid-column:1/3;grid-row:4}#sr{grid-area:sr}
+.stick p{position:absolute;left:0;right:0;bottom:6px;margin:0;text-align:center;color:var(--dim);font-size:14px;pointer-events:none}
+.stick u{position:absolute;left:50%;top:46%;width:104px;height:104px;margin:-52px;border-radius:50%;border:3px solid var(--edge);pointer-events:none}
+.stick u::after{content:"";position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:var(--c);transform:translate(var(--x,0px),var(--y,0px))}
+#sl{--c:#c98a5a}#sr{--c:var(--flame)}
+#panel{position:fixed;inset:0;overflow:auto;background:#1a1310f5;touch-action:pan-y;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#panel[hidden]{display:none}
+#panel>div{max-width:520px;margin:0 auto}
+h1{font:700 40px/1.05 "Pixelify Sans",monospace;color:var(--flame);margin:4px 0 8px}
+#panel p{margin:0 0 12px}
+#panel ul{margin:0 0 14px;padding-left:20px}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--brick)}
+label output{font-weight:700;color:var(--flame)}
+input[type=range]{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--flame);touch-action:pan-x}
+input[type=checkbox]{width:28px;height:28px;margin:0;accent-color:var(--flame)}
+.go{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+.go button{font-size:17px}
+#play{background:var(--flame);color:#2a1500}
+small{color:var(--dim);font-size:14px}
+@media (min-aspect-ratio:1/1){
+ #app{grid-template:"hud hud hud" auto "bl board br" auto "sl board sr" minmax(90px,1fr)/minmax(130px,1fr) auto minmax(130px,1fr)}
+ #sl{grid-area:sl}
+ #board{width:auto;height:calc(100dvh - 76px);max-width:calc(100vw - 300px);height:min(calc(100dvh - 76px),calc((100vw - 300px)*.7));align-self:start}
+ .keys{grid-auto-flow:row;gap:7px}
+ button{min-height:44px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="hud"><span>Szczury <b id="rats">0/7</b></span><span>Olej <b id="oil">2</b></span><span id="leash">Smycz <b>1/10</b></span><b id="time">0:00</b><button id="open">Menu</button></div>
+ <div id="board"><canvas id="cv" role="img" aria-label="Plansza gry"></canvas><div id="msg" role="status"></div></div>
+ <div class="keys" id="bl"><button id="lamp">Lampa</button><button id="club">Pałka</button></div>
+ <div class="keys" id="br"><button id="bark">Szczek</button><button id="recall">Do nogi</button><button id="howl">Wycie<i></i></button></div>
+ <div class="stick" id="sl"><u></u><p>Ulrich</p></div>
+ <div class="stick" id="sr"><u></u><p>Bodo</p></div>
+</div>
+<div id="panel"><div>
+ <h1 id="title">Szczurołap</h1>
+ <p id="lead">Złap 7 szczurów. Lewy kciuk prowadzi Ulricha, prawy jego psa Bodo.</p>
+ <ul id="how">
+  <li>Niebieska ramka to zasięg psa. Im jaśniej, tym dalej pobiegnie.</li>
+  <li>Oleju starczy na dwie lampy. Zgaszona lampa go oddaje.</li>
+  <li>Do niskich kanalików wejdzie tylko pies. Szczury omijają jasne pola.</li>
+  <li>Szczek ogłusza z bliska, wycie (przytrzymaj) płoszy szczury.</li>
+ </ul>
+ <div class="go"><button id="play">Graj</button><button id="again">Od nowa</button></div>
+ <label for="p-leash">Smycz w jasnym świetle<output></output><input id="p-leash" type="range" min="2" max="16"></label>
+ <label for="p-lamp">Promień lampy<output></output><input id="p-lamp" type="range" min="1" max="6"></label>
+ <label for="p-dogspeed">Prędkość psa<output></output><input id="p-dogspeed" type="range" min="3" max="10" step=".5"></label>
+ <label for="p-fear">Szczury boją się światła<input id="p-fear" type="checkbox"></label>
+ <label for="p-bubble">Pokazuj zasięg psa<input id="p-bubble" type="checkbox"></label>
+ <label for="p-sound">Dźwięk<input id="p-sound" type="checkbox"></label>
+ <p><button id="reset" style="padding-inline:16px">Ustawienia domyślne</button></p>
+ <small>Wersja 0.1. Klawiatura: WASD, strzałki, K lampa, J pałka, Q szczek, E do nogi, spacja wycie. Pad też działa.</small>
+</div></div>
+<script src="sprites.js"></script>
+<script src="logic.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

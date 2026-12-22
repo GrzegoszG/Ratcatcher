@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Buduje wersje LOVE: generuje love/game/sprites.lua z grafiki w tools/build.py,
+"""Buduje wersje LOVE: generuje love/game/sprites.lua i web/sprites.js z grafiki w tools/build.py,
 sklada dist/szczurolap.love i paczke PortMaster dist/szczurolap.zip.
 Uzycie: python3 tools/build_love.py"""
 import os
@@ -30,6 +30,12 @@ with open(os.path.join(GAME, "sprites.lua"), "w", newline="\n") as f:
     for n, rows in sorted(S.items()):
         f.write("  [%d] = { %s },\n" % (n, ", ".join('"%s"' % r for r in rows)))
     f.write("}\n")
+
+with open(os.path.join(ROOT, "web", "sprites.js"), "w", newline="\n") as f:
+    f.write("// wygenerowane przez tools/build_love.py, nie edytuj\nconst SPRITES = {\n")
+    for n, rows in sorted(S.items()):
+        f.write("  %d: [%s],\n" % (n, ", ".join('"%s"' % r for r in rows)))
+    f.write("};\n")
 
 os.makedirs(DIST, exist_ok=True)
 love = os.path.join(DIST, "szczurolap.love")
