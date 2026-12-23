@@ -2,35 +2,69 @@
 -- Jednostka = pole planszy; pole (x,y) zajmuje [x,x+1) na [y,y+1), srodek to +0.5.
 local L = {}
 
-L.VERSION = "0.1"
+L.VERSION = "0.2"
 L.W, L.H = 20, 14
--- P Ulrich, D Bodo, L lampa, r szczur; = niski kanalik (tylko pies i szczury), R szczur w kanaliku
-L.MAP = {
-  "####################",
-  "#P.....######......#",
-  "#D....L==R===L.....#",
-  "#......#=##=#......#",
-  "#......#=##=#......#",
-  "###.####R##R####.###",
-  "#......#=##=#......#",
-  "#..r..L==R===L..r..#",
-  "#......#=##=#......#",
-  "#......#=R==#......#",
-  "###.############.###",
-  "#..................#",
-  "#..................#",
-  "####################",
+-- P Ulrich, D Bodo, L lampa, O nora, r szczur; = niski kanalik (tylko pies i szczury), R szczur w kanaliku
+L.LEVELS = {
+  { name = "Piwnica", oil = 1, need = 4, hint = "Zapal lampę, a Bodo sięgnie głębiej. Zgaszona oddaje olej.", map = {
+    "####################",
+    "####################",
+    "####################",
+    "#P.....#############",
+    "#D.....#===#########",
+    "#......#=R=#########",
+    "#.....L====###===###",
+    "#......#=R=###=R=###",
+    "#..r...#===###===###",
+    "#......########=####",
+    "#..............L...#",
+    "#..................#",
+    "####################",
+    "####################",
+  } },
+  { name = "Spichlerz", oil = 2, need = 4, hint = "Spłoszony szczur biegnie do nory. Światło zamyka norę.", map = {
+    "####################",
+    "#......######......#",
+    "#......######......#",
+    "#......######......#",
+    "#.....L==R=R=L..O..#",
+    "#......######......#",
+    "###.############.###",
+    "#......######......#",
+    "#..O..L=R=R==L.....#",
+    "#......######......#",
+    "#......######......#",
+    "#..P...........r...#",
+    "#..D...............#",
+    "####################",
+  } },
+  { name = "Kanały", oil = 2, need = 5, hint = "Więcej nor niż oleju. Przenoś światło tam, gdzie polujesz.", map = {
+    "####################",
+    "#P.....######......#",
+    "#D....L==R===L.....#",
+    "#......#=##=#......#",
+    "#......#=##=#....O.#",
+    "###.####R##R####.###",
+    "#......#=##=#......#",
+    "#..r..L==R===L..r..#",
+    "#......#=##=#......#",
+    "#.O....#=R==#......#",
+    "###.############.###",
+    "#........L.........#",
+    "#..........O.......#",
+    "####################",
+  } },
 }
 
-L.DEFAULTS = { leash = 10, lamp = 4, dogspeed = 6, fear = true }
-L.OIL = 2
+L.DEFAULTS = { leash = 10, lamp = 4, dogspeed = 6 }
 -- strojenie: szczur ucieka szybciej niz pan chodzi, wiec lapie glownie pies
-L.T = { man = 3.2, rat = 4.4, sight = 4, mansight = 3 }
+L.T = { man = 3.2, rat = 4.4, sight = 4, mansight = 3, squeeze = 1.2, smell = 9 }
 local T, R = L.T, 0.3
 local BARK_CD, STUN, REVEAL, HOWL_R = 1, 1.2, 2, 7
 local N4 = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 local floor, abs, sqrt, max, min = math.floor, math.abs, math.sqrt, math.max, math.min
 
+local finish
 local function key(x, y) return y * L.W + x end
 local function tile(e) return floor(e.x), floor(e.y) end
 local function dist(a, b) return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
@@ -43,14 +77,17 @@ function L.range(level, leash)
   return 1
 end
 
-function L.new(params, rng)
+function L.new(params, rng, n)
+  n = n or 1
+  local lv = L.LEVELS[n]
   local g = {
+    level = n, need = lv.need, holes = {}, escaped = 0, lost = false,
     p = params, rng = rng or math.random, solid = {}, low = {}, lamps = {}, rats = {},
-    oil = L.OIL, caught = 0, time = 0, events = {}, won = false,
+    oil = lv.oil, caught = 0, time = 0, events = {}, won = false,
   }
   for y = 0, L.H - 1 do
     for x = 0, L.W - 1 do
-      local c = L.MAP[y + 1]:sub(x + 1, x + 1)
+      local c = lv.map[y + 1]:sub(x + 1, x + 1)
       g.solid[key(x, y)] = c == "#"
       g.low[key(x, y)] = c == "=" or c == "R"
       if c == "P" then
@@ -59,8 +96,10 @@ function L.new(params, rng)
         g.dog = { x = x + .5, y = y + .5, follow = true, walk = 0, bark = 0, stamina = 100, left = false }
       elseif c == "L" then
         g.lamps[#g.lamps + 1] = { x = x, y = y, lit = false }
+      elseif c == "O" then
+        g.holes[#g.holes + 1] = { x = x, y = y }
       elseif c == "r" or c == "R" then
-        g.rats[#g.rats + 1] = { x = x + .5, y = y + .5, tx = x, ty = y, wait = 1, stun = 0, seen = 0, walk = 0 }
+        g.rats[#g.rats + 1] = { x = x + .5, y = y + .5, tx = x, ty = y, wait = 1, stun = 0, seen = 0, walk = 0, squeeze = 0 }
       end
     end
   end
@@ -186,14 +225,22 @@ end
 
 local function emit(g, e) g.events[#g.events + 1] = e end
 
+-- plansza konczy sie, gdy nie ma juz szczurow albo celu nie da sie osiagnac
+function finish(g)
+  if g.caught + #g.rats < g.need then
+    g.lost = true
+    emit(g, "lose")
+  elseif #g.rats == 0 then
+    g.won = true
+    emit(g, "win")
+  end
+end
+
 local function catch(g, i, how)
   table.remove(g.rats, i)
   g.caught = g.caught + 1
   emit(g, how)
-  if #g.rats == 0 then
-    g.won = true
-    emit(g, "win")
-  end
+  finish(g)
 end
 
 function L.nearlamp(g)
@@ -205,7 +252,38 @@ function L.nearlamp(g)
   return best
 end
 
-local function updrat(g, r, dt, fromdog)
+-- odleglosc do najblizszej nory po polach, na ktore szczur wejdzie (jasne odpadaja)
+local function tohole(g)
+  local d, q, h = {}, {}, 1
+  for _, o in ipairs(g.holes) do
+    if L.level(g, o.x, o.y) < 3 then
+      d[key(o.x, o.y)] = 0
+      q[#q + 1] = { o.x, o.y }
+    end
+  end
+  while q[h] do
+    local x, y = q[h][1], q[h][2]
+    h = h + 1
+    for _, n in ipairs(N4) do
+      local a, b = x + n[1], y + n[2]
+      if not L.solid(g, a, b) and not d[key(a, b)] and L.level(g, a, b) < 3 then
+        d[key(a, b)] = d[key(x, y)] + 1
+        q[#q + 1] = { a, b }
+      end
+    end
+  end
+  return d
+end
+
+-- jak dobre jest pole dla uciekajacego szczura: daleko od psa i pana, blisko nory
+local function safety(g, x, y, fromdog, hole, bolt)
+  local k = key(x, y)
+  local v = fromdog[k] + min(3, dist({ x = x + .5, y = y + .5 }, g.man))
+  if bolt then v = v - 2.5 * min(hole[k] or 20, 20) end
+  return v
+end
+
+local function updrat(g, r, dt, fromdog, hole)
   r.stun, r.seen = r.stun - dt, r.seen - dt
   if r.stun > 0 then return end
   local dd = dist(r, g.dog)
@@ -221,6 +299,15 @@ local function updrat(g, r, dt, fromdog)
     return
   end
   r.x, r.y = cx, cy
+  -- przed psem szczur ucieka do nory, jesli ma ja blisko; przeciskanie sie chwile trwa
+  local hd = hole[key(r.tx, r.ty)]
+  local bolt = hd and hd <= T.smell and (howl or dd < T.sight)
+  if hd == 0 and (bolt or r.squeeze > 0) then
+    r.squeeze = r.squeeze + dt
+    r.gone = r.squeeze > T.squeeze
+    return
+  end
+  r.squeeze = 0
   r.wait = r.wait - dt
   local here = L.level(g, r.tx, r.ty)
   if not scared and here < 3 and r.wait > 0 then return end
@@ -228,14 +315,14 @@ local function updrat(g, r, dt, fromdog)
   local opts, best, bv = {}, nil, nil
   for _, n in ipairs(N4) do
     local x, y = r.tx + n[1], r.ty + n[2]
-    if not L.solid(g, x, y) and not (g.p.fear and here < 3 and L.level(g, x, y) == 3) then
+    if not L.solid(g, x, y) and not (here < 3 and L.level(g, x, y) == 3) then
       opts[#opts + 1] = { x, y }
-      local v = fromdog[key(x, y)] + min(3, dist({ x = x + .5, y = y + .5 }, g.man)) + g.rng() * .5
+      local v = safety(g, x, y, fromdog, hole, bolt) + g.rng() * .5
       if not bv or v > bv then best, bv = opts[#opts], v end
     end
   end
   if scared then
-    if best and bv > fromdog[key(r.tx, r.ty)] + min(3, dist(r, g.man)) then r.tx, r.ty = best[1], best[2] end
+    if best and bv > safety(g, r.tx, r.ty, fromdog, hole, bolt) then r.tx, r.ty = best[1], best[2] end
   elseif #opts > 0 then
     local o = opts[min(#opts, floor(g.rng() * #opts) + 1)]
     r.tx, r.ty = o[1], o[2]
@@ -245,7 +332,7 @@ end
 
 -- inp: mx,my (Ulrich), dx,dy (Bodo), club, lamp, bark, recall (nacisniecia), howl (trzymane)
 function L.update(g, dt, inp)
-  if g.won then return end
+  if g.won or g.lost then return end
   local man, dog = g.man, g.dog
   g.time = g.time + dt
   man.swing, dog.bark = man.swing - dt, dog.bark - dt
@@ -311,9 +398,18 @@ function L.update(g, dt, inp)
   end
 
   local fromdog = L.steps(g, tile(dog))
-  for _, r in ipairs(g.rats) do updrat(g, r, dt, fromdog) end
+  local hole = tohole(g)
+  for _, r in ipairs(g.rats) do updrat(g, r, dt, fromdog, hole) end
   for i = #g.rats, 1, -1 do
     if dist(g.rats[i], dog) < .65 then catch(g, i, "bite") end
+  end
+  for i = #g.rats, 1, -1 do
+    if g.rats[i].gone then
+      table.remove(g.rats, i)
+      g.escaped = g.escaped + 1
+      emit(g, "escape")
+      finish(g)
+    end
   end
   if inp.club and man.swing <= -.15 then
     man.swing = .15

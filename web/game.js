@@ -3,6 +3,7 @@
   const STORE = "szczurolap-ustawienia", DEF = { ...L.DEFAULTS, bubble: true, sound: true };
   let opt = { ...DEF };
   try { opt = { ...DEF, ...JSON.parse(localStorage.getItem(STORE) || "{}") }; } catch {}
+  let lvl = opt.lvl in L.LEVELS ? opt.lvl : 0;
   let g, paused = true, clock = 0, msgT = 0;
 
   /* ---------- obrazki: kazdy w czterech jasnosciach ---------- */
@@ -45,7 +46,7 @@
   }
   function lit(x, y) {
     let v = L.level(g, x, y);
-    if (L.solid(x, y)) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) v = max(v, L.level(g, x + a, y + b));
+    if (L.solid(g, x, y)) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) v = max(v, L.level(g, x + a, y + b));
     return v;
   }
   const rect = (x, y, w, h, c) => { cx.fillStyle = c; cx.fillRect(x * S, y * S, w * S, h * S); };
@@ -55,16 +56,16 @@
     const { man: m, dog: d } = g;
     for (let y = 0; y < L.H; y++) for (let x = 0; x < L.W; x++) {
       const v = lit(x, y);
-      if (L.solid(x, y)) spr(L.solid(x, y + 1) ? 4 : 5, x, y, v);
+      if (L.solid(g, x, y)) spr(L.solid(g, x, y + 1) ? 4 : 5, x, y, v);
       else {
-        spr(L.low(x, y) ? 1 : (x * 7 + y * 13) % 11 === 0 ? 2 : (x * 5 + y * 3) % 17 === 0 ? 3 : 1, x, y, v);
-        if (L.low(x, y)) {
+        spr(L.low(g, x, y) ? 1 : (x * 7 + y * 13) % 11 === 0 ? 2 : (x * 5 + y * 3) % 17 === 0 ? 3 : 1, x, y, v);
+        if (L.low(g, x, y)) {
           rect(x, y, 1, 1, "#0006");
           const c = ["#1c1512", "#3a2a22", "#664a38", "#8f6a4e"][v];
-          if (L.solid(x, y - 1)) rect(x, y, 1, .16, c);
-          if (L.solid(x, y + 1)) rect(x, y + .84, 1, .16, c);
-          if (L.solid(x - 1, y)) rect(x, y, .16, 1, c);
-          if (L.solid(x + 1, y)) rect(x + .84, y, .16, 1, c);
+          if (L.solid(g, x, y - 1)) rect(x, y, 1, .16, c);
+          if (L.solid(g, x, y + 1)) rect(x, y + .84, 1, .16, c);
+          if (L.solid(g, x - 1, y)) rect(x, y, .16, 1, c);
+          if (L.solid(g, x + 1, y)) rect(x + .84, y, .16, 1, c);
         }
       }
     }
@@ -77,6 +78,18 @@
         if (!L.inbubble(g, x - 1, y)) rect(x, y, t, 1, c);
         if (!L.inbubble(g, x + 1, y)) rect(x + 1 - t, y, t, 1, c);
       }
+    }
+    for (const o of g.holes) {
+      const shut = L.level(g, o.x, o.y) === 3, hole = (rx, ry, c) => {
+        cx.fillStyle = c;
+        cx.beginPath();
+        cx.ellipse((o.x + .5) * S, (o.y + .56) * S, rx * S, ry * S, 0, 0, PI * 2);
+        cx.fill();
+      };
+      hole(.47, .36, shut ? "#c08c40" : "#d0404c");
+      hole(.37, .26, "#000");
+      // swiatlo zamyka nore
+      if (shut) for (const k of [-.2, 0, .2]) rect(o.x + .46 + k, o.y + .28, .09, .56, "#ffb02e");
     }
     const near = L.nearlamp(g);
     for (const l of g.lamps) {
@@ -138,6 +151,8 @@
     bite: [[900, 1400, .06, "square"], [1200, 300, .1, "sawtooth", .06]],
     club: [[1100, 400, .1, "square"]], swing: [[200, 60, .07, "triangle"]],
     lamp: [[300, 800, .2, "triangle"]], lampoff: [[600, 150, .15, "triangle"]], nooil: [[160, 120, .18, "square"]],
+    escape: [[1300, 500, .12, "square"], [400, 150, .2, "sine", .12]],
+    lose: [[330, 330, .15, "square"], [262, 262, .15, "square", .15], [196, 160, .4, "square", .3]],
     win: [[392, 392, .12, "square"], [494, 494, .12, "square", .12], [587, 587, .12, "square", .24], [784, 784, .3, "square", .36]],
   };
   let ac, wail;
@@ -269,22 +284,48 @@
     $("lead").textContent = lead;
     $("how").hidden = !how;
     $("play").textContent = go;
-    $("again").hidden = g.won;
+    $("again").hidden = g.lost;
+    levels();
     $("panel").hidden = false;
     $("panel").scrollTop = 0;
   }
   const pause = () => show("Przerwa", "Strojenie działa od razu, bez zaczynania od nowa.", true, "Wróć do gry");
   function resume() {
-    if (g.won) start();
+    if (g.won) lvl = (lvl + 1) % L.LEVELS.length;
+    if (g.won || g.lost) start();
     paused = false;
     $("panel").hidden = true;
     wake();
   }
-  function start() { g = L.create(opt); }
+  function start() {
+    g = L.create(opt, Math.random, lvl);
+    opt.lvl = lvl;
+    save();
+    say(L.LEVELS[lvl].hint);
+    msgT = 6;
+  }
+  function levels() {
+    $("lvls").innerHTML = L.LEVELS.map((l, i) => {
+      const b = opt.best?.[i];
+      return `<button data-n="${i}" aria-pressed="${i === lvl}">${l.name}<small>${b ? +b[0] + " szt., " + fmt(+b[1]) : "bez wyniku"}</small></button>`;
+    }).join("");
+  }
+  // wynik: najpierw liczba szczurow, potem czas
+  function record() {
+    const b = opt.best?.[lvl];
+    if (!b || g.caught > b[0] || g.caught === b[0] && g.time < b[1]) { opt.best = { ...opt.best, [lvl]: [g.caught, g.time] }; save(); }
+  }
+  $("lvls").onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    lvl = +b.dataset.n;
+    start();
+    resume();
+  };
   $("open").onclick = pause;
   $("play").onclick = resume;
   $("again").onclick = () => { start(); resume(); };
-  const PARAMS = ["leash", "lamp", "dogspeed", "fear", "bubble", "sound"];
+  const PARAMS = ["leash", "lamp", "dogspeed", "bubble", "sound"];
   function sync() {
     for (const k of PARAMS) {
       const e = $("p-" + k);
@@ -299,16 +340,17 @@
     save();
     L.refresh(g);
   });
-  $("reset").onclick = () => { Object.assign(opt, DEF); sync(); save(); L.refresh(g); };
+  $("reset").onclick = () => { Object.assign(opt, DEF); /* wyniki zostaja */ sync(); save(); L.refresh(g); };
 
   const SAY = {
     lamp: () => "Lampa zapalona. Olej: " + g.oil, lampoff: () => "Lampa zgaszona. Olej: " + g.oil,
+    escape: () => "Szczur uciekł do nory!",
     nooil: () => "Brak oleju. Zgaś inną lampę", recall: () => "Bodo, do nogi!",
   };
   const put = (e, s) => { if (e.textContent !== s) e.textContent = s; };
   function hud() {
     const d = g.dog, x = floor(d.x), y = floor(d.y), near = L.nearlamp(g);
-    put($("rats"), g.caught + "/" + g.total);
+    put($("rats"), g.caught + "/" + g.need);
     put($("oil"), String(g.oil));
     put($("time"), fmt(g.time));
     put($("leash").lastElementChild, g.fromman[y * L.W + x] + "/" + L.range(L.level(g, x, y), opt.leash));
@@ -336,7 +378,10 @@
       for (const e of g.events) { play(e); if (SAY[e]) say(SAY[e]()); }
       g.events = [];
       howlSound(g.howling);
-      if (g.won) show("Wszystkie złapane!", "Czas " + fmt(g.time) + ". Chce Ci się jeszcze raz? To najlepsza odpowiedź, czy pomysł działa.", false, "Jeszcze raz");
+      if (g.won) record();
+      const sum = `Złapane ${g.caught} z ${g.total}, uciekło ${g.escaped}. Czas ${fmt(g.time)}.`;
+      if (g.won) show(g.caught === g.total ? "Komplet!" : "Plansza zaliczona", sum, false, lvl + 1 < L.LEVELS.length ? "Następna plansza" : "Pierwsza plansza");
+      else if (g.lost) show("Za dużo uciekło", sum + " Oświetl nory, zanim puścisz psa.", false, "Spróbuj znowu");
     }
     hud();
     draw();
@@ -346,8 +391,9 @@
   function boot(saved) {
     start();
     // nowa wersja strony nie kasuje trwajacej gry
-    if (saved?.g?.man) { g = { ...saved.g, p: opt, rng: Math.random, events: [] }; L.refresh(g); }
+    if (saved?.g?.man && saved.g.map) { lvl = saved.g.level; g = { ...saved.g, p: opt, rng: Math.random, events: [] }; L.refresh(g); }
     sync();
+    levels();
     fit();
     window.claude?.hot?.snapshot?.(() => ({ g: { ...g, p: null, rng: null } }));
     requestAnimationFrame(frame);

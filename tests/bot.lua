@@ -14,12 +14,15 @@ local function step(e,d)
  for _,n in ipairs(N) do if d[(y+n[2])*L.W+x+n[1]]==v-1 then
   local dx,dy=x+n[1]+.5-e.x,y+n[2]+.5-e.y local l=math.sqrt(dx*dx+dy*dy) return dx/l,dy/l end end
  return 0,0 end
-function B.run(p,lamps,seed,cap)
- math.randomseed(seed) local g=L.new(p,math.random) local dogk,tgt,goal=0,nil,nil local nextplan=0
- while not g.won and g.time<(cap or 240) do
+-- plan: numery lamp, ktore pan zapala po kolei, zanim zacznie polowac
+function B.run(p,lamps,seed,cap,n,plan)
+ math.randomseed(seed) local g=L.new(p,math.random,n) local todo={} for _,k in ipairs(lamps and plan or {}) do todo[#todo+1]=k end local dogk,tgt,goal=0,nil,nil local nextplan=0
+ while not g.won and not g.lost and g.time<(cap or 240) do
   local notlow=function(a,b) return not L.lowtile(g,a,b) end
   local mx,my=tile(g.man)
-  if g.time>=nextplan then nextplan=g.time+4
+  local tl=g.lamps[todo[1]]
+  if tl then goal=tl.y*L.W+tl.x
+  elseif g.time>=nextplan then nextplan=g.time+4
    local mine=map(g,mx,my,notlow) local best
    for _,r in ipairs(g.rats) do local rd=L.steps(g,math.floor(r.x),math.floor(r.y))
     for k,v in pairs(mine) do local c=v*.3+(rd[k] or 99)+g.rng()*2 if not best or c<best then best=c goal=k end end end end
@@ -29,10 +32,11 @@ function B.run(p,lamps,seed,cap)
   local wx,wy=tile(g.dog) local t,bd,fd=nil,nil,map(g,wx,wy,inb)
   for _,r in ipairs(g.rats) do local x,y=tile(r) local d=fd[y*L.W+x] if d and L.inbubble(g,x,y) and (not bd or d<bd) then t,bd=r,d end end
   if t then i.dx,i.dy=step(g.dog,map(g,math.floor(t.x),math.floor(t.y),inb)) if bd==0 then i.dx,i.dy=t.x-g.dog.x,t.y-g.dog.y end else i.recall=true end
-  if lamps then local l=L.nearlamp(g)
+  if tl then i.dx,i.dy,i.recall=0,0,true if L.nearlamp(g)==tl then i.lamp=not tl.lit table.remove(todo,1) end
+  elseif lamps then local l=L.nearlamp(g)
    if l and not l.lit then if g.oil>0 then i.lamp=true elseif g.rng()<.005 then for _,o in ipairs(g.lamps) do if o.lit then o.lit=false g.oil=g.oil+1 break end end end end end
   L.update(g,1/30,i)
   for _,e in ipairs(g.events) do if e=="bite" then dogk=dogk+1 end end g.events={}
  end
- return g.time,dogk,#g.rats end
+ return g.time,g.caught,#g.rats,g end
 return B

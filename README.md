@@ -2,22 +2,23 @@
 
 Repo zawiera dwie wersje gry:
 
-- **`love/`: paczka testowa v0.1 na LÖVE 11.5** (aktualny kierunek). Cel: Anbernic RG35XX H z muOS i PortMasterem.
+- **`love/`: paczka testowa v0.2 na LÖVE 11.5** (aktualny kierunek). Cel: Anbernic RG35XX H z muOS i PortMasterem.
 - **`szczurolap.p8`: wcześniejszy prototyp na PICO-8**, opisany niżej. Zostaje jako punkt odniesienia.
 
-## Paczka testowa LÖVE (v0.1)
+## Paczka testowa LÖVE (v0.2)
 
 **Kontrakt prototypu**
 
 - **Pytanie:** czy smycz psa zależna od światła daje ciekawe decyzje w czasie rzeczywistym?
 - **Platforma:** RG35XX H (640×480), dwa analogi, L1/R1, L2/R2. Klawiatura tylko do testów na komputerze.
-- **W środku:** test przycisków, jedna plansza, 7 szczurów, 4 lampy, olej na 2 z nich, parametry do strojenia w menu.
+- **W środku:** test przycisków, 3 plansze (Piwnica, Spichlerz, Kanały), nory, wyniki, parametry do strojenia w menu.
 - **Nie ma:** walki o życie, losowych poziomów, fabuły.
 - **Działa, gdy:** gra widzi wszystkie przyciski konsoli, a wybór lamp zmienia sposób łapania szczurów.
 
 **Zasady:** pies może odejść od Ulricha tak daleko, jak pozwala światło pola, na które wchodzi (domyślnie: jasno 10,
 półmrok 6, ciemno 3, mrok 1). Zasięg widać na planszy. W niskie kanaliki wchodzą tylko pies i szczury. Szczury nie
-wchodzą na jasne pola. Zgaszona lampa oddaje olej.
+wchodzą na jasne pola. Zgaszona lampa oddaje olej. Szczur spłoszony przez psa biegnie do pobliskiej nory i po chwili
+ucieka na dobre; światło zamyka norę. Planszę kończy złapanie wymaganej liczby szczurów.
 
 | Pad | Klawiatura | Akcja |
 |---|---|---|
@@ -45,6 +46,11 @@ love love/game                   # uruchomienie na komputerze
 
 Ta sama plansza i zasady w przeglądarce, z dwoma drążkami dotykowymi. `web/logic.js` to port `love/game/logic.lua`:
 zmiany zasad rób w obu plikach, a zgodność sprawdza `tests/web_parity.sh`.
+
+## Zmiany
+
+- **v0.2:** trzy plansze; nory, do których uciekają szczury, a światło je zamyka; wynik i rekord planszy; szczury zawsze boją się światła.
+- **v0.1:** pierwsza plansza, smycz zależna od światła, kanaliki tylko dla psa, test przycisków.
 
 # Prototyp PICO-8
 

@@ -1,45 +1,81 @@
 // Zasady gry: port love/game/logic.lua do JS. Zmiany rob w obu plikach,
 // zgodnosc sprawdza tests/web_parity.sh.
 const Logic = (() => {
-  const VERSION = "0.1", W = 20, H = 14, OIL = 2, R = 0.3;
-  const MAP = [
-    "####################",
-    "#P.....######......#",
-    "#D....L==R===L.....#",
-    "#......#=##=#......#",
-    "#......#=##=#......#",
-    "###.####R##R####.###",
-    "#......#=##=#......#",
-    "#..r..L==R===L..r..#",
-    "#......#=##=#......#",
-    "#......#=R==#......#",
-    "###.############.###",
-    "#..................#",
-    "#..................#",
-    "####################",
+  const VERSION = "0.2", W = 20, H = 14, R = 0.3;
+  const LEVELS = [
+    { name: "Piwnica", oil: 1, need: 4, hint: "Zapal lampę, a Bodo sięgnie głębiej. Zgaszona oddaje olej.", map: [
+      "####################",
+      "####################",
+      "####################",
+      "#P.....#############",
+      "#D.....#===#########",
+      "#......#=R=#########",
+      "#.....L====###===###",
+      "#......#=R=###=R=###",
+      "#..r...#===###===###",
+      "#......########=####",
+      "#..............L...#",
+      "#..................#",
+      "####################",
+      "####################",
+    ] },
+    { name: "Spichlerz", oil: 2, need: 4, hint: "Spłoszony szczur biegnie do nory. Światło zamyka norę.", map: [
+      "####################",
+      "#......######......#",
+      "#......######......#",
+      "#......######......#",
+      "#.....L==R=R=L..O..#",
+      "#......######......#",
+      "###.############.###",
+      "#......######......#",
+      "#..O..L=R=R==L.....#",
+      "#......######......#",
+      "#......######......#",
+      "#..P...........r...#",
+      "#..D...............#",
+      "####################",
+    ] },
+    { name: "Kanały", oil: 2, need: 5, hint: "Więcej nor niż oleju. Przenoś światło tam, gdzie polujesz.", map: [
+      "####################",
+      "#P.....######......#",
+      "#D....L==R===L.....#",
+      "#......#=##=#......#",
+      "#......#=##=#....O.#",
+      "###.####R##R####.###",
+      "#......#=##=#......#",
+      "#..r..L==R===L..r..#",
+      "#......#=##=#......#",
+      "#.O....#=R==#......#",
+      "###.############.###",
+      "#........L.........#",
+      "#..........O.......#",
+      "####################",
+    ] },
   ];
-  const DEFAULTS = { leash: 10, lamp: 4, dogspeed: 6, fear: true };
-  const T = { man: 3.2, rat: 4.4, sight: 4, mansight: 3 };
+  const DEFAULTS = { leash: 10, lamp: 4, dogspeed: 6 };
+  const T = { man: 3.2, rat: 4.4, sight: 4, mansight: 3, squeeze: 1.2, smell: 9 };
   const BARK_CD = 1, STUN = 1.2, REVEAL = 2, HOWL_R = 7;
   const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const { floor, abs, sqrt, max, min } = Math;
   const key = (x, y) => y * W + x;
   const tile = e => [floor(e.x), floor(e.y)];
   const dist = (a, b) => sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
-  const solid = (x, y) => x < 0 || y < 0 || x >= W || y >= H || MAP[y][x] === "#";
-  const low = (x, y) => !solid(x, y) && (MAP[y][x] === "=" || MAP[y][x] === "R");
+  const solid = (g, x, y) => x < 0 || y < 0 || x >= W || y >= H || g.map[y][x] === "#";
+  const low = (g, x, y) => !solid(g, x, y) && (g.map[y][x] === "=" || g.map[y][x] === "R");
 
   // zasieg smyczy: 3 jasno, 2 polmrok, 1 ciemno, 0 mrok
   const range = (level, leash) =>
     level === 3 ? leash : level === 2 ? floor(leash * .6 + .5) : level === 1 ? floor(leash * .3 + .5) : 1;
 
-  function create(p, rng = Math.random) {
-    const g = { p, rng, lamps: [], rats: [], oil: OIL, caught: 0, time: 0, events: [], won: false, howling: false };
-    MAP.forEach((row, y) => [...row].forEach((c, x) => {
+  function create(p, rng = Math.random, n = 0) {
+    const lv = LEVELS[n];
+    const g = { p, rng, level: n, map: lv.map, need: lv.need, holes: [], escaped: 0, lost: false, lamps: [], rats: [], oil: lv.oil, caught: 0, time: 0, events: [], won: false, howling: false };
+    lv.map.forEach((row, y) => [...row].forEach((c, x) => {
       if (c === "P") g.man = { x: x + .5, y: y + .5, fx: 1, fy: 0, walk: 0, swing: 0, left: false };
       else if (c === "D") g.dog = { x: x + .5, y: y + .5, follow: true, walk: 0, bark: 0, stamina: 100, left: false };
       else if (c === "L") g.lamps.push({ x, y, lit: false });
-      else if (c === "r" || c === "R") g.rats.push({ x: x + .5, y: y + .5, tx: x, ty: y, wait: 1, stun: 0, seen: 0, walk: 0, left: false });
+      else if (c === "O") g.holes.push({ x, y });
+      else if (c === "r" || c === "R") g.rats.push({ x: x + .5, y: y + .5, tx: x, ty: y, wait: 1, stun: 0, seen: 0, walk: 0, squeeze: 0, left: false });
     }));
     g.total = g.rats.length;
     refresh(g);
@@ -47,7 +83,7 @@ const Logic = (() => {
   }
 
   // liczba krokow od pola po wolnych polach; -1 = poza zasiegiem
-  function steps(sx, sy, limit = Infinity) {
+  function steps(g, sx, sy, limit = Infinity) {
     const d = new Array(W * H).fill(-1), q = [key(sx, sy)];
     d[q[0]] = 0;
     for (let h = 0; h < q.length; h++) {
@@ -55,14 +91,14 @@ const Logic = (() => {
       if (d[k] >= limit) continue;
       for (const [nx, ny] of N4) {
         const n = key(x + nx, y + ny);
-        if (!solid(x + nx, y + ny) && d[n] < 0) { d[n] = d[k] + 1; q.push(n); }
+        if (!solid(g, x + nx, y + ny) && d[n] < 0) { d[n] = d[k] + 1; q.push(n); }
       }
     }
     return d;
   }
 
   function spill(g, x, y, r3, r2, r1) {
-    steps(x, y, r1).forEach((d, k) => {
+    steps(g, x, y, r1).forEach((d, k) => {
       if (d >= 0) g.light[k] = max(g.light[k], d <= r3 ? 3 : d <= r2 ? 2 : 1);
     });
   }
@@ -72,7 +108,7 @@ const Logic = (() => {
     g.light = new Array(W * H).fill(0);
     for (const l of g.lamps) if (l.lit) spill(g, l.x, l.y, r, r + 2, r + 4);
     spill(g, mx, my, 1, 2, 3);
-    g.fromman = steps(mx, my);
+    g.fromman = steps(g, mx, my);
     g.bubble = new Array(W * H).fill(false);
     const q = [key(mx, my)];
     g.bubble[q[0]] = true;
@@ -80,7 +116,7 @@ const Logic = (() => {
       const x = q[h] % W, y = floor(q[h] / W);
       for (const [nx, ny] of N4) {
         const k = key(x + nx, y + ny);
-        if (!solid(x + nx, y + ny) && !g.bubble[k] && g.fromman[k] <= range(g.light[k], g.p.leash)) {
+        if (!solid(g, x + nx, y + ny) && !g.bubble[k] && g.fromman[k] <= range(g.light[k], g.p.leash)) {
           g.bubble[k] = true;
           q.push(k);
         }
@@ -92,16 +128,16 @@ const Logic = (() => {
   const level = (g, x, y) => inside(x, y) ? g.light[key(x, y)] : 0;
   const inbubble = (g, x, y) => inside(x, y) && g.bubble[key(x, y)];
 
-  function blocked(x, y, tall) {
+  function blocked(g, x, y, tall) {
     for (const [a, b] of [[-R, -R], [R, -R], [-R, R], [R, R]]) {
       const c = floor(x + a), d = floor(y + b);
-      if (solid(c, d) || tall && low(c, d)) return true;
+      if (solid(g, c, d) || tall && low(g, c, d)) return true;
     }
     return false;
   }
 
   function move(g, e, dx, dy, leashed) {
-    const ok = (x, y) => !blocked(x, y, e === g.man) && (!leashed || inbubble(g, floor(x), floor(y)));
+    const ok = (x, y) => !blocked(g, x, y, e === g.man) && (!leashed || inbubble(g, floor(x), floor(y)));
     const ox = e.x, oy = e.y, fx = ok(e.x + dx, e.y), fy = ok(e.x, e.y + dy);
     if (fx) e.x += dx;
     if (ok(e.x, e.y + dy)) e.y += dy;
@@ -129,17 +165,23 @@ const Logic = (() => {
     const [x, y] = tile(dog), v = g.fromman[key(x, y)];
     if (v === 0) return toward(g, dog, g.man.x, g.man.y, s);
     for (const [nx, ny] of N4)
-      if (!solid(x + nx, y + ny) && g.fromman[key(x + nx, y + ny)] === v - 1)
+      if (!solid(g, x + nx, y + ny) && g.fromman[key(x + nx, y + ny)] === v - 1)
         return toward(g, dog, x + nx + .5, y + ny + .5, s);
   }
 
   const emit = (g, e) => g.events.push(e);
 
+  // plansza konczy sie, gdy nie ma juz szczurow albo celu nie da sie osiagnac
+  function finish(g) {
+    if (g.caught + g.rats.length < g.need) { g.lost = true; emit(g, "lose"); }
+    else if (!g.rats.length) { g.won = true; emit(g, "win"); }
+  }
+
   function caught(g, i, how) {
     g.rats.splice(i, 1);
     g.caught++;
     emit(g, how);
-    if (!g.rats.length) { g.won = true; emit(g, "win"); }
+    finish(g);
   }
 
   function nearlamp(g) {
@@ -151,7 +193,27 @@ const Logic = (() => {
     return best;
   }
 
-  function updrat(g, r, dt, fromdog) {
+  // odleglosc do najblizszej nory po polach, na ktore szczur wejdzie (jasne odpadaja)
+  function tohole(g) {
+    const d = new Array(W * H).fill(-1), q = [];
+    for (const o of g.holes) if (level(g, o.x, o.y) < 3) { d[key(o.x, o.y)] = 0; q.push(key(o.x, o.y)); }
+    for (let h = 0; h < q.length; h++) {
+      const x = q[h] % W, y = floor(q[h] / W);
+      for (const [nx, ny] of N4) {
+        const k = key(x + nx, y + ny);
+        if (!solid(g, x + nx, y + ny) && d[k] < 0 && level(g, x + nx, y + ny) < 3) { d[k] = d[q[h]] + 1; q.push(k); }
+      }
+    }
+    return d;
+  }
+
+  // jak dobre jest pole dla uciekajacego szczura: daleko od psa i pana, blisko nory
+  function safety(g, x, y, fromdog, hole, bolt) {
+    const k = key(x, y), v = fromdog[k] + min(3, dist({ x: x + .5, y: y + .5 }, g.man));
+    return bolt ? v - 2.5 * min(hole[k] < 0 ? 20 : hole[k], 20) : v;
+  }
+
+  function updrat(g, r, dt, fromdog, hole) {
     r.stun -= dt;
     r.seen -= dt;
     if (r.stun > 0) return;
@@ -168,6 +230,15 @@ const Logic = (() => {
     }
     r.x = cx;
     r.y = cy;
+    // przed psem szczur ucieka do nory, jesli ma ja blisko; przeciskanie sie chwile trwa
+    const hd = hole[key(r.tx, r.ty)];
+    const bolt = hd >= 0 && hd <= T.smell && (howl || dd < T.sight);
+    if (hd === 0 && (bolt || r.squeeze > 0)) {
+      r.squeeze += dt;
+      r.gone = r.squeeze > T.squeeze;
+      return;
+    }
+    r.squeeze = 0;
     r.wait -= dt;
     const here = level(g, r.tx, r.ty);
     if (!scared && here < 3 && r.wait > 0) return;
@@ -175,13 +246,13 @@ const Logic = (() => {
     let best = null, bv = -Infinity;
     for (const [nx, ny] of N4) {
       const x = r.tx + nx, y = r.ty + ny;
-      if (solid(x, y) || g.p.fear && here < 3 && level(g, x, y) === 3) continue;
+      if (solid(g, x, y) || here < 3 && level(g, x, y) === 3) continue;
       opts.push([x, y]);
-      const v = fromdog[key(x, y)] + min(3, dist({ x: x + .5, y: y + .5 }, g.man)) + g.rng() * .5;
+      const v = safety(g, x, y, fromdog, hole, bolt) + g.rng() * .5;
       if (v > bv) { best = [x, y]; bv = v; }
     }
     if (scared) {
-      if (best && bv > fromdog[key(r.tx, r.ty)] + min(3, dist(r, g.man))) [r.tx, r.ty] = best;
+      if (best && bv > safety(g, r.tx, r.ty, fromdog, hole, bolt)) [r.tx, r.ty] = best;
     } else if (opts.length) {
       [r.tx, r.ty] = opts[min(opts.length - 1, floor(g.rng() * opts.length))];
       r.wait = g.rng() * 1.2;
@@ -190,7 +261,7 @@ const Logic = (() => {
 
   // inp: mx,my (Ulrich), dx,dy (Bodo), club, lamp, bark, recall (nacisniecia), howl (trzymane)
   function update(g, dt, inp) {
-    if (g.won) return;
+    if (g.won || g.lost) return;
     const { man, dog } = g;
     g.time += dt;
     man.swing -= dt;
@@ -226,7 +297,7 @@ const Logic = (() => {
       const ax = floor(dog.x + (inp.dx > .3 ? .6 : inp.dx < -.3 ? -.6 : 0));
       const ay = floor(dog.y + (inp.dy > .3 ? .6 : inp.dy < -.3 ? -.6 : 0));
       move(g, dog, inp.dx * s, inp.dy * s, true);
-      dog.edge = !solid(ax, ay) && !inbubble(g, ax, ay);
+      dog.edge = !solid(g, ax, ay) && !inbubble(g, ax, ay);
     } else if (dog.follow && dist(dog, man) > 1.1) home(g, dog, s);
     if (!g.howling) {
       dog.stamina = min(100, dog.stamina + 12 * dt);
@@ -242,9 +313,16 @@ const Logic = (() => {
       }
     }
 
-    const fromdog = steps(...tile(dog));
-    for (const r of g.rats) updrat(g, r, dt, fromdog);
+    const fromdog = steps(g, ...tile(dog));
+    const hole = tohole(g);
+    for (const r of g.rats) updrat(g, r, dt, fromdog, hole);
     for (let i = g.rats.length - 1; i >= 0; i--) if (dist(g.rats[i], dog) < .65) caught(g, i, "bite");
+    for (let i = g.rats.length - 1; i >= 0; i--) if (g.rats[i].gone) {
+      g.rats.splice(i, 1);
+      g.escaped++;
+      emit(g, "escape");
+      finish(g);
+    }
     if (inp.club && man.swing <= -.15) {
       man.swing = .15;
       emit(g, "swing");
@@ -253,6 +331,6 @@ const Logic = (() => {
     }
   }
 
-  return { VERSION, W, H, MAP, DEFAULTS, range, create, refresh, update, solid, low, level, inbubble, nearlamp };
+  return { VERSION, W, H, LEVELS, DEFAULTS, range, create, refresh, update, solid, low, level, inbubble, nearlamp };
 })();
 if (typeof module !== "undefined") module.exports = Logic;

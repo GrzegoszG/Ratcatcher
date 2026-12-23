@@ -2,7 +2,7 @@ local L, I, S, SPR = require("logic"), require("input"), require("sound"), requi
 local W, H, T = 640, 480, 32
 local g, canvas, tiles, font, small, big
 local screen, sel, msg, msgt, clock = "game", 1, "", 0, 0
-local params, showbubble = {}, true
+local params, showbubble, lvl, best = {}, true, 1, {}
 local seen, rawlog, exithold = {}, {}, 0
 local lg
 
@@ -18,7 +18,7 @@ local MENU = {
   { "Smycz w jasnym świetle", "leash", 2, 16, 1 },
   { "Promień lampy", "lamp", 1, 6, 1 },
   { "Prędkość psa", "dogspeed", 3, 10, .5 },
-  { "Szczury boją się światła", "fear" },
+  { "Plansza", "level" },
   { "Pokazuj zasięg psa", "bubble" },
   { "Zamień A/B i X/Y", "swap" },
   { "Ustawienia domyślne" },
@@ -30,9 +30,10 @@ local function say(s) msg, msgt = s, 2.5 end
 
 local function save()
   local o = {}
-  for _, k in ipairs { "leash", "lamp", "dogspeed", "fear" } do o[#o + 1] = k .. "=" .. tostring(params[k]) end
+  for _, k in ipairs { "leash", "lamp", "dogspeed" } do o[#o + 1] = k .. "=" .. tostring(params[k]) end
   o[#o + 1] = "bubble=" .. tostring(showbubble)
   o[#o + 1] = "swap=" .. tostring(I.swap)
+  for n, b in pairs(best) do o[#o + 1] = ("best%d=%d,%.1f"):format(n, b[1], b[2]) end
   love.filesystem.write("ustawienia.txt", table.concat(o, "\n"))
 end
 
@@ -43,14 +44,17 @@ local function load()
     local b = v == "true"
     if k == "bubble" then showbubble = b
     elseif k == "swap" then I.swap = b
-    elseif k == "fear" then params.fear = b
+    elseif k and k:match("^best%d$") then
+      local c, t = v:match("^(%d+),([%d.]+)$")
+      if c then best[tonumber(k:sub(5))] = { tonumber(c), tonumber(t) } end
     elseif k and L.DEFAULTS[k] then params[k] = tonumber(v) or params[k] end
   end
 end
 
 local function restart()
-  g = L.new(params, love.math.random)
-  say("Złap wszystkie szczury")
+  g = L.new(params, love.math.random, lvl)
+  say(L.LEVELS[lvl].hint)
+  msgt = 6
 end
 
 function love.load()
@@ -101,7 +105,9 @@ local function updmenu()
     params[m[2]] = math.max(m[3], math.min(m[4], params[m[2]] + d * m[5]))
     save()
   elseif (m[2] and not m[3]) and (ok or d ~= 0) then
-    if m[2] == "fear" then params.fear = not params.fear
+    if m[2] == "level" then
+      lvl = (lvl - 1 + (d ~= 0 and d or 1)) % #L.LEVELS + 1
+      restart()
     elseif m[2] == "bubble" then showbubble = not showbubble
     else I.swap = not I.swap end
     save()
@@ -145,7 +151,17 @@ function love.joystickpressed(_, b)
   if screen == "test" then print("surowy przycisk " .. b) end
 end
 
+-- najlepszy wynik: najpierw liczba szczurow, potem czas
+local function record()
+  local b = best[lvl]
+  if not b or g.caught > b[1] or g.caught == b[1] and g.time < b[2] then
+    best[lvl] = { g.caught, g.time }
+    save()
+  end
+end
+
 local SAY = {
+  escape = function() return "Szczur uciekł do nory!" end,
   lamp = function() return "Lampa zapalona. Olej: " .. g.oil end,
   lampoff = function() return "Lampa zgaszona, olej wraca. Olej: " .. g.oil end,
   nooil = function() return "Brak oleju. Zgaś inną lampę (X)" end,
@@ -160,8 +176,11 @@ function love.update(dt)
   if screen == "menu" then updmenu()
   elseif screen == "test" then updtest(dt)
   elseif I.pressed("start") then enter("menu")
-  elseif g.won then
-    if I.pressed("a") then restart() end
+  elseif g.won or g.lost then
+    if I.pressed("a") then
+      if g.won then lvl = lvl % #L.LEVELS + 1 end
+      restart()
+    elseif I.pressed("x") then restart() end
   else
     local i = { club = I.pressed("a"), lamp = I.pressed("x"), bark = I.pressed("leftshoulder"),
       recall = I.pressed("rightshoulder"), howl = I.held("L2") or I.held("R2") }
@@ -172,6 +191,7 @@ function love.update(dt)
     for _, e in ipairs(g.events) do
       S.play(e)
       if SAY[e] then say(SAY[e]()) end
+      if e == "win" then record() end
     end
     g.events = {}
     howl = g.howling
@@ -201,6 +221,8 @@ local function text(s, x, y, f, c, align, w)
 end
 
 local GOLD, GREY, RED, GREEN, BLUE = { 1, .75, .2 }, { .6, .6, .65 }, { 1, .3, .4 }, { .3, .9, .4 }, { .3, .7, 1 }
+
+local function clockstr(t) return ("%d:%02d"):format(math.floor(t / 60), math.floor(t) % 60) end
 
 local function drawboard()
   for y = 0, L.H - 1 do
@@ -247,6 +269,18 @@ local function drawgame()
   lg.translate(0, T)
   drawboard()
   if showbubble then drawbubble() end
+  for _, o in ipairs(g.holes) do
+    local x, y, shut = o.x * T + 16, o.y * T + 18, L.level(g, o.x, o.y) == 3
+    lg.setColor(shut and { .75, .55, .25 } or { .8, .25, .3 })
+    lg.ellipse("fill", x, y, 15, 11)
+    lg.setColor(0, 0, 0)
+    lg.ellipse("fill", x, y, 12, 8)
+    if shut then
+      -- swiatlo zamyka nore
+      lg.setColor(1, .75, .25)
+      for k = -6, 6, 6 do lg.rectangle("fill", x + k - 1, y - 9, 3, 18) end
+    end
+  end
   local near = L.nearlamp(g)
   for _, l in ipairs(g.lamps) do
     local x, y = l.x * T, l.y * T
@@ -299,9 +333,11 @@ local function drawgame()
   lg.rectangle("fill", 0, 0, W, T)
   lg.setColor(1, 1, 1)
   spr(21, 2, -4)
-  text(g.caught .. "/" .. g.total, 38, 6, font)
+  text(g.caught .. "/" .. g.need, 38, 6, font, g.caught >= g.need and GREEN or nil)
+  lg.setColor(1, 1, 1)
   spr(13, 88, 0)
   text("x" .. g.oil, 120, 6, font)
+  lg.setColor(1, 1, 1)
   spr(18, 160, -4)
   lg.setColor(.2, .2, .3)
   lg.rectangle("fill", 198, 11, 80, 10)
@@ -310,19 +346,22 @@ local function drawgame()
   local dx, dy = math.floor(d.x), math.floor(d.y)
   local far = g.fromman[dy * L.W + dx]
   text(("smycz %d/%d"):format(far, L.range(L.level(g, dx, dy), params.leash)), 296, 6, font, (d.edge or d.pulled) and RED or BLUE)
-  text(("%d:%02d"):format(math.floor(g.time / 60), math.floor(g.time) % 60), 430, 6, font)
+  text(clockstr(g.time), 430, 6, font)
   text("v" .. L.VERSION .. "  START: menu", 480, 8, small, GREY, "right", 154)
   if msgt > 0 then
     lg.setColor(0, 0, 0, .75)
     lg.rectangle("fill", 0, H - 26, W, 26)
     text(msg, 0, H - 23, font, GOLD, "center", W)
   end
-  if g.won then
-    lg.setColor(0, 0, 0, .75)
-    lg.rectangle("fill", 0, 150, W, 150)
-    text("Wszystkie złapane!", 0, 170, big, GOLD, "center", W)
-    text(("Czas %d:%02d"):format(math.floor(g.time / 60), math.floor(g.time) % 60), 0, 215, font, nil, "center", W)
-    text("A: jeszcze raz     START: menu", 0, 255, font, GREY, "center", W)
+  if g.won or g.lost then
+    lg.setColor(0, 0, 0, .8)
+    lg.rectangle("fill", 0, 140, W, 180)
+    local full = g.caught == g.total
+    text(g.lost and "Za dużo uciekło" or full and "Komplet!" or "Plansza zaliczona", 0, 156, big, g.lost and RED or GOLD, "center", W)
+    text(("Złapane %d z %d, uciekło %d. Czas %s"):format(g.caught, g.total, g.escaped, clockstr(g.time)), 0, 200, font, nil, "center", W)
+    local b = best[lvl]
+    if b then text(("Rekord: %d z %d, %s"):format(b[1], g.total, clockstr(b[2])), 0, 226, font, GREY, "center", W) end
+    text(g.lost and "A: spróbuj znowu     START: menu" or "A: następna plansza     X: jeszcze raz     START: menu", 0, 278, font, GREY, "center", W)
   end
 end
 
@@ -336,12 +375,12 @@ local function drawmenu()
     if i == sel then text(">", 96, y, font, c) end
     text(m[1], 116, y, font, c)
     local v
-    if m[2] == "bubble" then v = showbubble elseif m[2] == "swap" then v = I.swap elseif m[2] then v = params[m[2]] end
+    if m[2] == "level" then v = lvl .. ". " .. L.LEVELS[lvl].name elseif m[2] == "bubble" then v = showbubble elseif m[2] == "swap" then v = I.swap elseif m[2] then v = params[m[2]] end
     if type(v) == "boolean" then v = v and "tak" or "nie" end
-    if v then text((m[3] and "< %s >" or "%s"):format(v), 400, y, font, c, "center", 120) end
+    if v then text((m[3] and "< %s >" or "%s"):format(v), 400, y, font, c, "center", 150) end
   end
   text("Lewy analog / krzyżak: Ulrich      Prawy analog: Bodo\nL1: szczek (ogłusza)   R1: do nogi   L2 / R2: wycie (płoszy)\n"
-    .. "A: pałka   X: zapal lub zgaś lampę   Y: pokaż / ukryj zasięg\nW niskie kanaliki wchodzi tylko pies.", 0, 356, font, nil, "center", W)
+    .. "A: pałka   X: zapal lub zgaś lampę   Y: pokaż / ukryj zasięg\nW kanaliki wchodzi tylko pies. Światło zamyka nory.", 0, 356, font, nil, "center", W)
   text("Komputer: WASD, strzałki, J, K, U, Q, E, spacja, Enter", 0, 450, small, GREY, "center", W)
 end
 
